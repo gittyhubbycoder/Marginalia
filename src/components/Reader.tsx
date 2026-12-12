@@ -14,9 +14,10 @@ interface Props {
   settings: Settings;
   openSettings: () => void;
   goTo: (tab: "setup" | "prompt") => void;
+  onSaveAnnot: () => void;
 }
 
-export function Reader({ brief, analysis, setAnalysis, settings, openSettings, goTo }: Props) {
+export function Reader({ brief, analysis, setAnalysis, settings, openSettings, goTo, onSaveAnnot }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<CategoryId>>(new Set());
   const [toolOn, setToolOn] = useState(false);
@@ -216,6 +217,7 @@ export function Reader({ brief, analysis, setAnalysis, settings, openSettings, g
       <Insights
         analysis={analysis}
         annotations={resolved}
+        onSaveAnnot={onSaveAnnot}
         onReset={() => {
           if (confirm("Clear the whole analysis (annotations, summary, themes…)?")) {
             setAnalysis({ annotations: [] });
