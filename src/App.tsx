@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { Analysis, Brief, Settings } from "./types";
+import type { Analysis, Brief, CategoryId, Settings } from "./types";
 import { Setup } from "./components/Setup";
 import { PromptStep } from "./components/PromptStep";
 import { Reader } from "./components/Reader";
 import { SettingsModal } from "./components/SettingsModal";
+import { PrintModal } from "./components/PrintModal";
 import type { ORModel } from "./lib/openrouter";
 import { SAMPLE_BRIEF, SAMPLE_JSON } from "./lib/sample";
 import { parseAnalysis } from "./lib/analysis";
@@ -39,6 +40,8 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [models, setModels] = useState<ORModel[]>([]);
   const [showSettings, setShowSettings] = useState(false);
+  const [showPrint, setShowPrint] = useState(false);
+  const [hiddenCategories, setHiddenCategories] = useState<Set<CategoryId>>(new Set());
   const [docVersion, setDocVersion] = useState(0);
   const [currentFilename, setCurrentFilename] = useState<string | null>(null);
   const [fileNotice, setFileNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -83,6 +86,7 @@ export default function App() {
     setBrief({ ...DEFAULT_BRIEF, ...SAMPLE_BRIEF } as Brief);
     setAnalysis(parseAnalysis(SAMPLE_JSON));
     setCurrentFilename(null);
+    setHiddenCategories(new Set());
     setDocVersion((v) => v + 1);
     setFileNotice(null);
     setTab("read");
@@ -98,6 +102,7 @@ export default function App() {
       setBrief(nextBrief);
       setAnalysis(nextAnalysis);
       setCurrentFilename(filename);
+      setHiddenCategories(new Set());
       setDocVersion((v) => v + 1);
       const count = nextAnalysis.annotations.length;
       setFileNotice({
@@ -136,9 +141,10 @@ export default function App() {
     Boolean(dt && Array.from(dt.types).includes("Files"));
 
   return (
-    <div
-      className="min-h-screen"
-      onDragEnter={(e) => {
+    <>
+      <div
+        className={cn("min-h-screen", showPrint && "print:hidden")}
+        onDragEnter={(e) => {
         if (!hasFiles(e.dataTransfer)) return;
         e.preventDefault();
         dragDepthRef.current += 1;
@@ -237,6 +243,19 @@ export default function App() {
             </div>
 
             <button
+              onClick={() => setShowPrint(true)}
+              disabled={!hasPoem}
+              title={hasPoem ? "Print A4 sheet with arrow-linked marginalia" : "Add a poem before printing"}
+              className="flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3 py-2 text-xs font-medium text-stone-700 transition hover:border-stone-900 hover:bg-stone-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-stone-300 disabled:hover:bg-white disabled:hover:text-stone-700"
+            >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" strokeLinecap="round" strokeLinejoin="round" />
+                <rect x="6" y="14" width="12" height="8" rx="1" />
+              </svg>
+              Print A4
+            </button>
+
+            <button
               onClick={() => setShowSettings(true)}
               className="flex items-center gap-2 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 transition hover:border-stone-900"
             >
@@ -295,10 +314,13 @@ export default function App() {
             brief={brief}
             analysis={analysis}
             setAnalysis={setAnalysis}
+            hidden={hiddenCategories}
+            setHidden={setHiddenCategories}
             settings={settings}
             openSettings={() => setShowSettings(true)}
             goTo={setTab}
             onSaveAnnot={saveAnnotFile}
+            onPrint={() => setShowPrint(true)}
           />
         )}
       </main>
@@ -322,5 +344,15 @@ export default function App() {
         />
       )}
     </div>
+
+    {showPrint && (
+      <PrintModal
+        brief={brief}
+        analysis={analysis}
+        hiddenCategories={hiddenCategories}
+        onClose={() => setShowPrint(false)}
+      />
+    )}
+    </>
   );
 }
