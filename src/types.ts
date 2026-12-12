@@ -66,3 +66,11 @@ export interface Settings {
 export interface ResolvedAnnotation extends Annotation {
   range: [number, number] | null;
 }
+
+export interface AnnotFile {
+  format: "marginalia-annot";
+  version: 1;
+  savedAt: string;
+  brief: Brief;
+  analysis: Analysis;
+}

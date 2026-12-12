@@ -126,7 +126,7 @@ const pick = (o: any, ...keys: string[]) => {
   return undefined;
 };
 
-export function normaliseAnnotation(raw: any): Annotation | null {
+export function normaliseAnnotation(raw: any, opts?: { preserveMeta?: boolean }): Annotation | null {
   if (!raw || typeof raw !== "object") return null;
   const quote = str(pick(raw, "quote", "text", "passage", "excerpt", "phrase"));
   if (!quote) return null;
@@ -136,15 +136,26 @@ export function normaliseAnnotation(raw: any): Annotation | null {
     ? (catRaw.toLowerCase() as Annotation["category"])
     : guessCategory(`${catRaw} ${technique}`);
   const occ = Number(raw.occurrence);
+  const preserve = !!opts?.preserveMeta;
+  const id = preserve && typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : uid();
+  const source: Annotation["source"] =
+    preserve && (raw.source === "tool" || raw.source === "import") ? raw.source : "import";
+  const start =
+    preserve && Number.isInteger(raw.start) && raw.start >= 0 ? (raw.start as number) : undefined;
+  const end =
+    preserve && start !== undefined && Number.isInteger(raw.end) && raw.end >= start
+      ? (raw.end as number)
+      : undefined;
   return {
-    id: uid(),
+    id,
     quote,
     technique,
     category,
     explanation: str(pick(raw, "explanation", "analysis", "comment", "note", "description")),
     effect: str(pick(raw, "effect", "impact", "significance")) || undefined,
     occurrence: Number.isFinite(occ) && occ > 0 ? Math.floor(occ) : undefined,
-    source: "import",
+    ...(start !== undefined && end !== undefined ? { start, end } : {}),
+    source,
   };
 }
 
@@ -154,16 +165,29 @@ function list<T>(v: unknown, map: (x: any) => T | null): T[] | undefined {
   return out.length ? out : undefined;
 }
 
-export function parseAnalysis(raw: string): Analysis {
-  const json: any = extractJson(raw);
-  const obj: any = Array.isArray(json) ? { annotations: json } : json;
+export function normaliseAnalysisObject(
+  obj: any,
+  opts?: { allowEmpty?: boolean; preserveMeta?: boolean },
+): Analysis {
   if (!obj || typeof obj !== "object") throw new Error("Expected a JSON object.");
 
   const annRaw = pick(obj, "annotations", "highlights", "notes");
-  const annotations = (Array.isArray(annRaw) ? annRaw : []).map(normaliseAnnotation).filter((a): a is Annotation => !!a);
+  const seenIds = new Set<string>();
+  const annotations = (Array.isArray(annRaw) ? annRaw : [])
+    .map((x) => normaliseAnnotation(x, { preserveMeta: opts?.preserveMeta }))
+    .filter((a): a is Annotation => !!a)
+    .map((a) => {
+      if (!seenIds.has(a.id)) {
+        seenIds.add(a.id);
+        return a;
+      }
+      const fresh = uid();
+      seenIds.add(fresh);
+      return { ...a, id: fresh };
+    });
 
   const known = ["summary", "overview", "themes", "keyIdeas", "interestingQuotes", "annotations", "highlights"];
-  if (!annotations.length && !known.some((k) => obj[k] != null)) {
+  if (!opts?.allowEmpty && !annotations.length && !known.some((k) => obj[k] != null)) {
     throw new Error("This JSON doesn't look like a poem analysis (no annotations or summary found).");
   }
 
@@ -222,11 +246,17 @@ export function parseAnalysis(raw: string): Analysis {
   };
 }
 
+export function parseAnalysis(raw: string): Analysis {
+  const json: any = extractJson(raw);
+  const obj: any = Array.isArray(json) ? { annotations: json } : json;
+  return normaliseAnalysisObject(obj);
+}
+
 export function parseSelectionResponse(raw: string): Annotation[] {
   const json: any = extractJson(raw);
   const arr = Array.isArray(json) ? json : (pick(json, "annotations", "highlights", "notes") ?? [json]);
   return (Array.isArray(arr) ? arr : [])
-    .map(normaliseAnnotation)
+    .map((x) => normaliseAnnotation(x))
     .filter((a): a is Annotation => !!a)
     .map((a) => ({ ...a, source: "tool" as const }));
 }

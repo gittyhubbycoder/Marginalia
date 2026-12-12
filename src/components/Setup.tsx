@@ -7,12 +7,13 @@ interface Props {
   setBrief: (b: Brief) => void;
   onNext: () => void;
   onSample: () => void;
+  onOpenAnnot: () => void;
 }
 
 const field =
   "w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900/10";
 
-export function Setup({ brief, setBrief, onNext, onSample }: Props) {
+export function Setup({ brief, setBrief, onNext, onSample, onOpenAnnot }: Props) {
   const set = <K extends keyof Brief>(k: K, v: Brief[K]) => setBrief({ ...brief, [k]: v });
   const toggleTech = (t: string) =>
     set("techniques", brief.techniques.includes(t) ? brief.techniques.filter((x) => x !== t) : [...brief.techniques, t]);
@@ -22,17 +23,25 @@ export function Setup({ brief, setBrief, onNext, onSample }: Props) {
     <div className="grid gap-6 lg:grid-cols-2">
       {/* Poem */}
       <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-semibold text-stone-900">The poem</h2>
             <p className="text-sm text-stone-500">Paste or type the text you want to annotate.</p>
           </div>
-          <button
-            onClick={onSample}
-            className="shrink-0 rounded-full border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:border-stone-900 hover:bg-stone-900 hover:text-white"
-          >
-            ✦ Try an example
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={onOpenAnnot}
+              className="rounded-full border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:border-stone-900 hover:bg-stone-100"
+            >
+              Open .annot
+            </button>
+            <button
+              onClick={onSample}
+              className="rounded-full border border-stone-300 px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:border-stone-900 hover:bg-stone-900 hover:text-white"
+            >
+              ✦ Try an example
+            </button>
+          </div>
         </div>
         <div className="mb-3 grid gap-3 sm:grid-cols-2">
           <input className={field} placeholder="Title (optional)" value={brief.title} onChange={(e) => set("title", e.target.value)} />

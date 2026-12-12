@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Analysis, Brief, Settings } from "./types";
 import { Setup } from "./components/Setup";
 import { PromptStep } from "./components/PromptStep";
@@ -7,21 +7,18 @@ import { SettingsModal } from "./components/SettingsModal";
 import type { ORModel } from "./lib/openrouter";
 import { SAMPLE_BRIEF, SAMPLE_JSON } from "./lib/sample";
 import { parseAnalysis } from "./lib/analysis";
+import {
+  DEFAULT_BRIEF,
+  hasAnalysisContent,
+  readAnnotFile,
+  saveAnnotToDisk,
+  serializeAnnotFile,
+  suggestAnnotFilename,
+} from "./lib/annotFile";
 import { useLocalStorage } from "./lib/util";
 import { cn } from "./utils/cn";
 
 type Tab = "setup" | "prompt" | "read";
-
-const DEFAULT_BRIEF: Brief = {
-  title: "",
-  author: "",
-  poem: "",
-  focus: "",
-  techniques: [],
-  level: "A-level / AP",
-  density: 15,
-  extras: { summary: true, overview: true, themes: true, keyIdeas: true, quotes: true, structure: true, questions: true, glossary: true },
-};
 
 const EMPTY: Analysis = { annotations: [] };
 
@@ -42,6 +39,13 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [models, setModels] = useState<ORModel[]>([]);
   const [showSettings, setShowSettings] = useState(false);
+  const [docVersion, setDocVersion] = useState(0);
+  const [currentFilename, setCurrentFilename] = useState<string | null>(null);
+  const [fileNotice, setFileNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [draggingFile, setDraggingFile] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
 
   useEffect(() => {
     try {
@@ -54,13 +58,72 @@ export default function App() {
     }
   }, [settings]);
 
+  useEffect(() => {
+    if (fileNotice?.kind !== "ok") return;
+    const id = window.setTimeout(() => setFileNotice(null), 4500);
+    return () => window.clearTimeout(id);
+  }, [fileNotice]);
+
   const configured = !!settings.apiKey && !!settings.model;
   const hasPoem = brief.poem.trim().length > 0;
+  const canSave =
+    hasPoem ||
+    hasAnalysisContent(analysis) ||
+    brief.title.trim().length > 0 ||
+    brief.focus.trim().length > 0;
+
+  const updateBrief = (next: Brief) => {
+    if (!next.poem.trim() && !next.title.trim()) {
+      setCurrentFilename(null);
+    }
+    setBrief(next);
+  };
 
   const loadSample = () => {
-    setBrief({ ...brief, ...SAMPLE_BRIEF } as Brief);
+    setBrief({ ...DEFAULT_BRIEF, ...SAMPLE_BRIEF } as Brief);
     setAnalysis(parseAnalysis(SAMPLE_JSON));
+    setCurrentFilename(null);
+    setDocVersion((v) => v + 1);
+    setFileNotice(null);
     setTab("read");
+  };
+
+  const openAnnotPicker = () => {
+    fileInputRef.current?.click();
+  };
+
+  const openAnnotFile = async (file: File) => {
+    try {
+      const { brief: nextBrief, analysis: nextAnalysis, filename } = await readAnnotFile(file);
+      setBrief(nextBrief);
+      setAnalysis(nextAnalysis);
+      setCurrentFilename(filename);
+      setDocVersion((v) => v + 1);
+      const count = nextAnalysis.annotations.length;
+      setFileNotice({
+        kind: "ok",
+        text: `Opened "${filename}" · ${count} annotation${count === 1 ? "" : "s"}.`,
+      });
+      setTab(hasAnalysisContent(nextAnalysis) ? "read" : "setup");
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      setFileNotice({ kind: "error", text: (err as Error).message });
+    }
+  };
+
+  const saveAnnotFile = async () => {
+    if (!canSave) return;
+    try {
+      const content = serializeAnnotFile(brief, analysis);
+      const suggested = suggestAnnotFilename(brief, analysis, currentFilename);
+      const res = await saveAnnotToDisk(content, suggested);
+      if (res.saved) {
+        setCurrentFilename(res.filename);
+        setFileNotice({ kind: "ok", text: `Saved "${res.filename}".` });
+      }
+    } catch (err) {
+      setFileNotice({ kind: "error", text: (err as Error).message || "Could not save .annot file." });
+    }
   };
 
   const tabs: { id: Tab; n: number; label: string; disabled?: boolean }[] = [
@@ -69,10 +132,51 @@ export default function App() {
     { id: "read", n: 3, label: "Annotated reading", disabled: !hasPoem },
   ];
 
+  const hasFiles = (dt: DataTransfer | null) =>
+    Boolean(dt && Array.from(dt.types).includes("Files"));
+
   return (
-    <div className="min-h-screen">
+    <div
+      className="min-h-screen"
+      onDragEnter={(e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        dragDepthRef.current += 1;
+        setDraggingFile(true);
+      }}
+      onDragOver={(e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setDraggingFile(false);
+      }}
+      onDrop={(e) => {
+        if (!hasFiles(e.dataTransfer)) return;
+        e.preventDefault();
+        dragDepthRef.current = 0;
+        setDraggingFile(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) void openAnnotFile(file);
+      }}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".annot,.json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void openAnnotFile(file);
+        }}
+      />
+
       <header className="border-b border-stone-200 bg-[#faf7f2]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-5 gap-y-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-stone-900 font-display text-xl text-amber-300">M</div>
             <div>
@@ -81,7 +185,7 @@ export default function App() {
             </div>
           </div>
 
-          <nav className="order-3 flex w-full gap-1 overflow-x-auto rounded-2xl bg-stone-200/60 p-1 sm:order-none sm:w-auto sm:flex-1 sm:max-w-xl">
+          <nav className="order-3 flex w-full gap-1 overflow-x-auto rounded-2xl bg-stone-200/60 p-1 lg:order-none lg:w-auto lg:flex-1 lg:max-w-xl">
             {tabs.map((t) => (
               <button
                 key={t.id}
@@ -106,19 +210,71 @@ export default function App() {
             ))}
           </nav>
 
-          <button
-            onClick={() => setShowSettings(true)}
-            className="ml-auto flex items-center gap-2 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 transition hover:border-stone-900"
-          >
-            <span className={cn("h-2 w-2 rounded-full", configured ? "bg-emerald-500" : "bg-stone-300")} />
-            {configured ? <span className="max-w-[140px] truncate">{settings.model}</span> : "Connect OpenRouter"}
-          </button>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-full border border-stone-300 bg-white p-0.5">
+              <button
+                onClick={openAnnotPicker}
+                title="Open a saved .annot file"
+                className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-100 hover:text-stone-900"
+              >
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2Z" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Open .annot
+              </button>
+              <span className="h-4 w-px bg-stone-200" />
+              <button
+                onClick={saveAnnotFile}
+                disabled={!canSave}
+                title={canSave ? "Save poem, brief & annotations as a .annot file" : "Add a poem or annotation before saving"}
+                className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-stone-700"
+              >
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Save .annot
+              </button>
+            </div>
+
+            <button
+              onClick={() => setShowSettings(true)}
+              className="flex items-center gap-2 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-xs font-medium text-stone-700 transition hover:border-stone-900"
+            >
+              <span className={cn("h-2 w-2 rounded-full", configured ? "bg-emerald-500" : "bg-stone-300")} />
+              {configured ? <span className="max-w-[140px] truncate">{settings.model}</span> : "Connect OpenRouter"}
+            </button>
+          </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+        {fileNotice && (
+          <div
+            className={cn(
+              "mb-6 flex items-start justify-between gap-3 rounded-xl border px-4 py-2.5 text-sm",
+              fileNotice.kind === "error"
+                ? "border-red-200 bg-red-50 text-red-700"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800",
+            )}
+          >
+            <span>{fileNotice.text}</span>
+            <button
+              onClick={() => setFileNotice(null)}
+              className="shrink-0 text-xs font-semibold opacity-70 hover:opacity-100"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {tab === "setup" && (
-          <Setup brief={brief} setBrief={setBrief} onNext={() => setTab("prompt")} onSample={loadSample} />
+          <Setup
+            brief={brief}
+            setBrief={updateBrief}
+            onNext={() => setTab("prompt")}
+            onSample={loadSample}
+            onOpenAnnot={openAnnotPicker}
+          />
         )}
         {tab === "prompt" && (
           <PromptStep
@@ -127,6 +283,7 @@ export default function App() {
             openSettings={() => setShowSettings(true)}
             onImport={(a) => {
               setAnalysis(a);
+              setDocVersion((v) => v + 1);
               setTab("read");
               window.scrollTo({ top: 0 });
             }}
@@ -134,15 +291,26 @@ export default function App() {
         )}
         {tab === "read" && (
           <Reader
+            key={docVersion}
             brief={brief}
             analysis={analysis}
             setAnalysis={setAnalysis}
             settings={settings}
             openSettings={() => setShowSettings(true)}
             goTo={setTab}
+            onSaveAnnot={saveAnnotFile}
           />
         )}
       </main>
+
+      {draggingFile && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-stone-900/35 p-6 backdrop-blur-[2px]">
+          <div className="rounded-3xl border-2 border-dashed border-amber-300 bg-white px-8 py-6 text-center shadow-2xl">
+            <p className="font-display text-xl font-semibold text-stone-900">Drop .annot file to open</p>
+            <p className="mt-1 text-sm text-stone-500">Loads your saved poem, brief, annotations, and analysis.</p>
+          </div>
+        </div>
+      )}
 
       {showSettings && (
         <SettingsModal
