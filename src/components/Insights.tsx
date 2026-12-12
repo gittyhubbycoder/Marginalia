@@ -9,6 +9,7 @@ interface Props {
   annotations: ResolvedAnnotation[];
   onReset: () => void;
   onSaveAnnot: () => void;
+  onPrint: () => void;
 }
 
 const prettyKey = (k: string) => k.replace(/([A-Z])/g, " $1").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -22,7 +23,7 @@ function Card({ title, children, className }: { title: string; children: React.R
   );
 }
 
-export function Insights({ analysis, annotations, onReset, onSaveAnnot }: Props) {
+export function Insights({ analysis, annotations, onReset, onSaveAnnot, onPrint }: Props) {
   const [copied, setCopied] = useState(false);
   const tally = useMemo(() => {
     const map = new Map<string, { name: string; count: number; category: ResolvedAnnotation["category"] }>();
@@ -62,6 +63,12 @@ export function Insights({ analysis, annotations, onReset, onSaveAnnot }: Props)
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-2xl font-semibold text-stone-900">Analysis</h2>
         <div className="flex flex-wrap gap-2">
+          <button
+            onClick={onPrint}
+            className="rounded-full border border-stone-300 bg-white px-3.5 py-1.5 text-xs font-medium text-stone-700 transition hover:border-stone-900 hover:bg-stone-900 hover:text-white"
+          >
+            Print A4 sheet
+          </button>
           <button
             onClick={onSaveAnnot}
             className="rounded-full bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-stone-700"
