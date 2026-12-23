@@ -244,8 +244,12 @@ export default function App() {
 
             <button
               onClick={() => setShowPrint(true)}
-              disabled={!hasPoem}
-              title={hasPoem ? "Print A4 sheet with arrow-linked marginalia" : "Add a poem before printing"}
+              disabled={!hasPoem && !hasAnalysisContent(analysis)}
+              title={
+                hasPoem || hasAnalysisContent(analysis)
+                  ? "Print or save as an A4 PDF"
+                  : "Add a poem or analysis before printing"
+              }
               className="flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3 py-2 text-xs font-medium text-stone-700 transition hover:border-stone-900 hover:bg-stone-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-stone-300 disabled:hover:bg-white disabled:hover:text-stone-700"
             >
               <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
